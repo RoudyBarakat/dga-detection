@@ -1,8 +1,8 @@
 # Report draft: how to add the Model 1 (logistic regression) part
 
-Build:  latexmk -pdf report.tex   (or upload this folder to Overleaf)
+Build:  latexmk -pdf final_report.tex   (or progress_report.tex)  (or upload this folder to Overleaf)
 
-Every place to edit is marked in report.tex with a comment starting
+Every place to edit is marked in final_report.tex with a comment starting
   % >>> TEAMMATE (Model 1, logistic regression):
 Comments do not print. Search for "TEAMMATE" to jump between them.
 
