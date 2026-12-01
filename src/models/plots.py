@@ -3,9 +3,12 @@
 plot_losses() draws J_train and J_val per epoch on a matplotlib axis. LivePlot shows
 that plot in the notebook output and redraws it after every epoch (fit() in train.py
 uses it while a model trains). plot_latent() and plot_conflicts() compare the latent
-spaces of trained models (latent.py).
+spaces of trained models (latent.py); plot_latent_results() draws the same maps with
+the result of each model on every domain. plot_recall_per_family() shows the recall of
+every DGA family for several models or setups.
 """
 import io
+import textwrap
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -68,7 +71,8 @@ class LivePlot:
 # Colors: the first three categorical slots, validated together for scatter plots (blue
 # and orange for the models, aqua for DGA domains), gray for legitimate domains, and ink
 # for the domains in conflict, so they stand out whatever the model.
-MODEL_COLORS = {"Model 2b": "#2a78d6", "Model 2": "#eb6834"}   # blue, orange
+MODEL_COLORS = {"Model 2b": "#2a78d6", "Model 2": "#eb6834",   # blue, orange
+                "binary": "#2a78d6", "family-first": "#eb6834"}   # the two setups of one model
 DGA_COLOR, LEGIT_COLOR = "#1baf7a", "#c3c2b7"                  # aqua, gray
 INK, INK_2, MUTED, GRID, SURFACE = "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#fcfcfb"
 
@@ -91,20 +95,13 @@ def plot_latent(spaces, title, families=True):
     names = list(spaces)
     colors = _model_colors(names)
     rows = ["label", "family"] if families else ["label"]
-    fig = plt.figure(figsize=(5.6 * len(names) + 3.2, 6.4 * len(rows) + 1.7), facecolor=SURFACE)
-    top = 1 - 1.85 / fig.get_figheight()   # room for the header and the panel titles
-    grid = fig.add_gridspec(len(rows), len(names) + 1, width_ratios=[1] * len(names) + [0.5],
-                            left=0.02, right=0.99, top=top, bottom=0.02, wspace=0.05,
-                            hspace=0.17)
     n = len(next(iter(spaces.values())).points)
-    fig.text(0.02, 1 - 0.25 / fig.get_figheight(), title, fontsize=15, fontweight="bold",
-             color=INK, va="top")
-    fig.text(0.02, 1 - 0.62 / fig.get_figheight(),
-             f"The same {n:,} validation domains for every model (up to 100 per DGA family, as many "
-             "legitimate). A domain's neighbours are its 15 nearest in the full latent space.\n"
-             "The maps are t-SNE pictures of that space: who is next to whom is kept, positions and "
-             "distances are not. The percentages, not the picture, are the evidence.",
-             fontsize=9.5, color=INK_2, va="top")
+    fig, grid = _map_figure(
+        len(names), len(rows), title,
+        f"The same {n:,} validation domains for every model (up to 100 per DGA family, as many "
+        "legitimate). A domain's neighbours are its 15 nearest in the full latent space.\n"
+        "The maps are t-SNE pictures of that space: who is next to whom is kept, positions and "
+        "distances are not. The percentages, not the picture, are the evidence.")
     for r, kind in enumerate(rows):
         for c, name in enumerate(names):
             ax = fig.add_subplot(grid[r, c])
@@ -117,12 +114,76 @@ def plot_latent(spaces, title, families=True):
                 head = f"{name}: DGA families"
                 sub = f"{s['family_separation']:.1%} of neighbours of the same family"
             _panel_title(ax, head, sub + " (higher is better)", colors[name])
-        legend = fig.add_subplot(grid[r, -1])
-        legend.axis("off")
-        legend.legend(handles=handles, loc="center left", fontsize=9, frameon=False,
-                      labelcolor=INK_2, handletextpad=0.4, labelspacing=1.1,
-                      title="DGA vs legitimate" if kind == "label" else "DGA families",
-                      title_fontproperties={"weight": "bold", "size": 9.5}, alignment="left")
+        _map_legend(fig, grid[r, -1], handles,
+                    "DGA vs legitimate" if kind == "label" else "DGA families")
+    return fig
+
+
+def plot_latent_results(spaces, predicted, title, kind="label", split="test"):
+    """The 2-D maps of the latent spaces of `spaces` ({model name: latent.LatentSpace},
+    all of the same sample), each domain drawn by the result of its model on it: one
+    column per model.
+
+    predicted: {model name: the class it gives each domain of the sample}, as
+    predicted_class() in evaluate.py returns it ('legit' or a DGA class).
+    kind "label", DGA vs legitimate: DGA domains caught aqua, legitimate domains passed
+    gray, missed DGA domains (FN) ink, false alarms (FP) ink rings; the 3 DGA families
+    with the most missed domains are named.
+    kind "family" (family-first models only), DGA families: DGA domains given their own
+    family aqua, given another DGA family ink, called legitimate (missed) ink rings,
+    legitimate domains gray; the 3 pairs of families most often given one another are
+    named.
+    """
+    names = list(spaces)
+    colors = _model_colors(names)
+    n = len(next(iter(spaces.values())).points)
+    fig, grid = _map_figure(
+        len(names), 1, title,
+        f"The same {n:,} {split} domains for every model (up to 100 per DGA family, as many "
+        "legitimate), each drawn by the result of that model on it (DGA if P(DGA) >= 0.5).\n"
+        "The maps are t-SNE pictures of the latent space: who is next to whom is kept, "
+        "positions and distances are not.")
+    for c, name in enumerate(names):
+        ax = fig.add_subplot(grid[0, c])
+        handles, subtitle = _result_map(ax, spaces[name], np.asarray(predicted[name]), kind)
+        head = f"{name}: " + ("DGA vs legitimate" if kind == "label" else "DGA families")
+        _panel_title(ax, head, subtitle, colors[name])
+    _map_legend(fig, grid[0, -1], handles,
+                "Result on each domain" if kind == "label" else "Family given to each DGA domain")
+    return fig
+
+
+def plot_recall_per_family(recall, title, named=5):
+    """Recall of every DGA family (the rows of `recall`, in their order) for each model
+    or setup (its columns), one marker per column; the `named` families with the
+    lowest recall (on average over the columns) are named."""
+    colors = _model_colors(recall.columns)
+    fig, ax = plt.subplots(figsize=(12, 3.9), layout="constrained", facecolor=SURFACE)
+    x = np.arange(len(recall))
+    for (name, values), marker in zip(recall.items(), "oDs^"):
+        ax.scatter(x, values, s=28, marker=marker, color=colors[name], edgecolor=SURFACE,
+                   lw=0.8, label=name, zorder=3)
+    for family in recall.mean(1).nsmallest(named).index:
+        i = recall.index.get_loc(family)
+        ax.annotate(family, (i, recall.loc[family].min()), xytext=(0, -11),
+                    textcoords="offset points", ha="center", va="top", fontsize=8.5,
+                    color=INK_2)
+    ax.set_xlim(-1, len(recall))
+    ax.set_ylim(-0.08, 1.05)
+    ax.set_xticks([])
+    ax.grid(axis="y", color=GRID, lw=0.8)
+    ax.set_axisbelow(True)
+    ax.tick_params(colors=MUTED, length=0)
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(GRID)
+    ax.set_facecolor(SURFACE)
+    ax.set_xlabel(f"DGA family, largest to smallest ({len(recall)} families)", color=INK_2,
+                  fontsize=9.5)
+    ax.set_ylabel("recall", color=INK_2, fontsize=9.5)
+    ax.set_title(title, loc="left", fontsize=12, fontweight="bold", color=INK, pad=10)
+    ax.legend(loc="lower left", fontsize=9, frameon=True, framealpha=0.9, edgecolor=GRID,
+              labelcolor=INK_2)
     return fig
 
 
@@ -181,14 +242,94 @@ def _latent_map(ax, space, kind):
             where = mixed & (((family == a) & (other == b)) | ((family == b) & (other == a)))
             labels.append((xy[where] if where.sum() >= 3 else xy[(family == a) | (family == b)],
                            f"{a} ↔ {b}"))
+    _clean_map(ax)
+    _name_on_map(ax, labels)
+    return handles
+
+
+def _result_map(ax, space, predicted, kind):
+    """One 2-D map, each domain drawn by the class `predicted` gives it (plot_latent_results).
+    Returns the legend entries and the panel subtitle."""
+    p, xy = space.points, space.xy
+    family = p["family"].to_numpy()
+    legit = (p["label"] == "legit").to_numpy()
+    called = predicted != "legit"
+    if kind == "label":
+        missed, alarm = ~legit & ~called, legit & called
+        quiet = ~(missed | alarm)
+        ax.scatter(*xy[quiet & legit].T, s=3, c=LEGIT_COLOR, lw=0, rasterized=True)
+        ax.scatter(*xy[quiet & ~legit].T, s=3, c=DGA_COLOR, lw=0, alpha=0.7, rasterized=True)
+        ax.scatter(*xy[missed].T, s=9, c=INK, lw=0, rasterized=True)
+        ax.scatter(*xy[alarm].T, s=18, facecolors="none", edgecolors=INK, lw=0.7, rasterized=True)
+        handles = [_dot(LEGIT_COLOR, "legitimate, passed (TN)"), _dot(DGA_COLOR, "DGA, caught (TP)"),
+                   _dot(INK, "DGA, missed (FN)"),
+                   _dot(INK, "legitimate called DGA:\nfalse alarm (FP)", hollow=True),
+                   _dot(None, "named: the 3 DGA families\nwith the most missed domains", text=True)]
+        most = pd.Series(family[missed]).value_counts().head(3)
+        labels = [(xy[missed & (family == f)] if count >= 3 else xy[family == f], f)
+                  for f, count in most.items()]
+        subtitle = f"{missed.sum():,} missed DGA (FN), {alarm.sum():,} false alarms (FP)"
+    else:
+        dga = ~legit
+        own = dga & (predicted == family)
+        missed = dga & ~called
+        other = dga & called & ~own
+        ax.scatter(*xy[legit].T, s=3, c=LEGIT_COLOR, lw=0, alpha=0.5, rasterized=True)
+        ax.scatter(*xy[own].T, s=3, c=DGA_COLOR, lw=0, alpha=0.7, rasterized=True)
+        ax.scatter(*xy[other].T, s=9, c=INK, lw=0, rasterized=True)
+        ax.scatter(*xy[missed].T, s=18, facecolors="none", edgecolors=INK, lw=0.7, rasterized=True)
+        handles = [_dot(LEGIT_COLOR, "legitimate"), _dot(DGA_COLOR, "DGA, its own family"),
+                   _dot(INK, "DGA, another DGA family"),
+                   _dot(INK, "DGA, called legitimate:\nmissed", hollow=True),
+                   _dot(None, "named: the 3 pairs of DGA\nfamilies most often given\none another",
+                        text=True)]
+        where = np.flatnonzero(other)
+        pair = np.array([" ↔ ".join(sorted(fg)) for fg in zip(family[other], predicted[other])])
+        labels = []
+        for key, count in pd.Series(pair, dtype=object).value_counts().head(3).items():
+            a, b = key.split(" ↔ ")
+            labels.append((xy[where[pair == key]] if count >= 3
+                           else xy[(family == a) | (family == b)], key))
+        subtitle = f"{own.sum() / dga.sum():.1%} of the DGA domains get their own family"
+    _clean_map(ax)
+    _name_on_map(ax, labels)
+    return handles, subtitle
+
+
+def _map_figure(n_cols, n_rows, title, note):
+    """A figure for n_rows x n_cols maps and a legend column, with a header: the title
+    and a note under it, wrapped to the width of the figure. Returns it and its grid."""
+    fig = plt.figure(figsize=(5.6 * n_cols + 3.2, 6.4 * n_rows + 1.7), facecolor=SURFACE)
+    top = 1 - 1.85 / fig.get_figheight()   # room for the header and the panel titles
+    grid = fig.add_gridspec(n_rows, n_cols + 1, width_ratios=[1] * n_cols + [0.5],
+                            left=0.02, right=0.99, top=top, bottom=0.02, wspace=0.05,
+                            hspace=0.17)
+    fig.text(0.02, 1 - 0.25 / fig.get_figheight(), title, fontsize=15, fontweight="bold",
+             color=INK, va="top")
+    chars = int(fig.get_figwidth() * 72 * 0.95 / (9.5 * 0.56))   # characters per line
+    fig.text(0.02, 1 - 0.62 / fig.get_figheight(),
+             "\n".join(textwrap.fill(line, chars) for line in note.split("\n")),
+             fontsize=9.5, color=INK_2, va="top")
+    return fig, grid
+
+
+def _map_legend(fig, cell, handles, title):
+    """The legend of a row of maps, in its own cell of the grid."""
+    legend = fig.add_subplot(cell)
+    legend.axis("off")
+    legend.legend(handles=handles, loc="center left", fontsize=9, frameon=False,
+                  labelcolor=INK_2, handletextpad=0.4, labelspacing=1.1, title=title,
+                  title_fontproperties={"weight": "bold", "size": 9.5}, alignment="left")
+
+
+def _clean_map(ax):
+    """No ticks, light frame, the surface color: a map has no meaningful axes."""
     ax.set_xticks([])
     ax.set_yticks([])
     for spine in ax.spines.values():
         spine.set_color(GRID)
     ax.set_facecolor(SURFACE)
     ax.autoscale_view()
-    _name_on_map(ax, labels)
-    return handles
 
 
 def _panel_title(ax, title, subtitle, color):

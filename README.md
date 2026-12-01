@@ -38,6 +38,8 @@ notebooks/
   06_charcnn2.ipynb       revised character-level CNN (Model 2b), compared with Model 2
   07_charcnn3.ipynb       CNN with the name and the ending pooled apart (Model 2c),
                           compared with Model 2 and Model 2b
+  08_charcnn3_test.ipynb  Model 2c (binary and family-first) on the test set, with
+                          its latent spaces drawn by the test results
 notes/          findings.md: things we discovered about the data
 proposal/       LaTeX proposal (proposal.tex, refs.bib, figures/, proposal.pdf)
 ```
@@ -151,6 +153,17 @@ jupyter notebook
   `checkpoints/checkpoints_binary_cnn3_<run>/` and
   `checkpoints/checkpoints_multifamily_cnn3_<run>/` (not committed), and tracked in the
   MLflow experiment `charcnn`.
+- `08_charcnn3_test.ipynb` scores the two trained Model 2c of 07 (binary and
+  family-first, their kept epoch: `best.pt`) once on the test set, which no training or
+  choice has used. Nothing is trained, so a CPU is enough (a few minutes per model). It
+  reports the test metrics next to the validation ones, the missed DGA domains and false
+  alarms, the family-first minus binary difference of macro-F1 with a paired bootstrap
+  of the test set, the recall per DGA family, the errors per name length and the family
+  attribution of the family-first model. It ends with the latent spaces of both models on
+  test domains, each domain drawn by the result of its model on it
+  (`plot_latent_results` in `src/models/plots.py`), and whether the errors sit where the
+  latent space mixes DGA and legitimate domains. The test results are logged to the
+  MLflow experiment `charcnn`, one run per setup.
 
 ## Contributing
 

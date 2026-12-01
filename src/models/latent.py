@@ -14,7 +14,9 @@ Who is next to whom is measured in the full latent space, by the k nearest neigh
 of each domain (Euclidean distance, as the output layer sees the vector). The 2-D map
 (t-SNE) is only a picture of it: it keeps the neighbours but not the distances, so the
 numbers, not the map, are the evidence. plots.py draws them (plot_latent,
-plot_conflicts); verdict() and actions() turn them into tables.
+plot_conflicts, and plot_latent_results with the predictions of the models);
+verdict() and actions() turn them into tables, and errors_in_space() tells whether
+the errors of a model are where its latent space mixes DGA and legitimate domains.
 """
 import numpy as np
 import pandas as pd
@@ -127,6 +129,33 @@ class LatentSpace:
         self.scores = {"label_separation": same_label.mean(),
                        "family_separation": self.families["own_family_share"].mean()}
         self.xy = project(z, seed)
+
+
+def errors_in_space(spaces, predicted):
+    """Where the errors of each model sit in its latent space.
+
+    spaces: {model name: LatentSpace}; predicted: {model name: the class it gives each
+    domain of the sample, 'legit' or a DGA class (predicted_class in evaluate.py)}. For
+    each model, its missed DGA domains (FN), false alarms (FP) and correct domains: how
+    many the sample holds, and the share of them whose k neighbours are mostly of the
+    other label. If the errors are where the latent space mixes DGA and legitimate
+    domains, that share is high for the errors and low for the correct domains.
+    """
+    rows = {}
+    for name, space in spaces.items():
+        p = space.points
+        dga = (p["label"] == "dga").to_numpy()
+        called = np.asarray(predicted[name]) != "legit"
+        among_other = np.where(dga, p["legit_share"] > 0.5, p["legit_share"] < 0.5)
+        groups = {"missed DGA (FN)": dga & ~called, "false alarms (FP)": ~dga & called,
+                  "DGA caught (TP)": dga & called, "legitimate passed (TN)": ~dga & ~called}
+        for group, mask in groups.items():
+            rows[name, group] = {"domains": int(mask.sum()),
+                                 "among the other label": among_other[mask].mean()
+                                 if mask.any() else np.nan}
+    table = pd.DataFrame(rows).T
+    table.index.names = ["model", "domains of the sample"]
+    return table.astype({"domains": int})
 
 
 def verdict(spaces, families=True):
