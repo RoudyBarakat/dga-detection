@@ -85,6 +85,11 @@ def log_files(*paths):
         mlflow.log_artifact(str(path))
 
 
+def log_csv(table, name):
+    """Attach a DataFrame or Series to the active run as the CSV file `name`."""
+    mlflow.log_text(table.to_csv(), name)
+
+
 def log_figure(fig, name):
     """Attach a matplotlib figure to the active run, as `name` (e.g. losses.png)."""
     mlflow.log_figure(fig, name)
