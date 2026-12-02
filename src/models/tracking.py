@@ -87,7 +87,7 @@ def log_files(*paths):
 
 def log_csv(table, name):
     """Attach a DataFrame or Series to the active run as the CSV file `name`."""
-    mlflow.log_text(table.to_csv(), name)
+    mlflow.log_text(table.to_csv(lineterminator="\n"), name)   # not \r\n: written in text mode
 
 
 def log_figure(fig, name):
