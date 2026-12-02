@@ -139,8 +139,8 @@ def plot_latent_results(spaces, predicted, title, kind="label", split="test"):
     n = len(next(iter(spaces.values())).points)
     fig, grid = _map_figure(
         len(names), 1, title,
-        f"The same {n:,} {split} domains for every model (up to 100 per DGA family, as many "
-        "legitimate), each drawn by the result of that model on it (DGA if P(DGA) >= 0.5).\n"
+        f"{n:,} {split} domains (up to 100 per DGA family, as many legitimate), the same in "
+        "every map, each drawn by the result of the model of its map on it.\n"
         "The maps are t-SNE pictures of the latent space: who is next to whom is kept, "
         "positions and distances are not.")
     for c, name in enumerate(names):
